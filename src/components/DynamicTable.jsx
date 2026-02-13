@@ -14,8 +14,12 @@ const DynamicTable = () => {
   const [colIds, setColIds] = useState(
     () => Array.from({ length: INITIAL_SIZE }, (_, i) => i + 1)
   );
+  const cellIdCounter = useRef(1);
   const [grid, setGrid] = useState(
-    () => Array.from({ length: INITIAL_SIZE }, () => Array.from({ length: INITIAL_SIZE }, () => ({ id: Math.random() })))
+    () => Array.from(
+      { length: INITIAL_SIZE },
+      () => Array.from({ length: INITIAL_SIZE }, () => ({ id: cellIdCounter.current++ }))
+    )
   );
   const rowIdCounter = useRef(INITIAL_SIZE + 1);
   const colIdCounter = useRef(INITIAL_SIZE + 1);
@@ -33,13 +37,16 @@ const DynamicTable = () => {
   const addRow = () => {
     const newRowId = rowIdCounter.current++;
     setRowIds(prev => [...prev, newRowId]);
-    setGrid(prev => [...prev, Array.from({ length: colsCount }, () => ({ id: Math.random() }))]);
+    setGrid(prev => [
+      ...prev,
+      Array.from({ length: colsCount }, () => ({ id: cellIdCounter.current++ })),
+    ]);
   };
 
   const addCol = () => {
     const newColId = colIdCounter.current++;
     setColIds(prev => [...prev, newColId]);
-    setGrid(prev => prev.map(row => [...row, { id: Math.random() }]));
+    setGrid(prev => prev.map(row => [...row, { id: cellIdCounter.current++ }]));
   };
 
   const delRow = (index) => {
