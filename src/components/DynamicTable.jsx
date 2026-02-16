@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import './App.css';
 
 const CELL = 50;
@@ -6,23 +6,16 @@ const GAP = 2;
 const STEP = CELL + GAP;
 const INITIAL_SIZE = 4;
 
+const createRow = (cols, idRef) => Array.from({ length: cols }, () => ({ id: idRef.current++ }));
+
+const createGrid = (rows, cols, idRef) =>
+  Array.from({ length: rows }, () => createRow(cols, idRef));
+
 const DynamicTable = () => {
-  // Стан таблиці: масив масивів з об'єктами (клітинками)
-  const [rowIds, setRowIds] = useState(
-    () => Array.from({ length: INITIAL_SIZE }, (_, i) => i + 1)
-  );
-  const [colIds, setColIds] = useState(
-    () => Array.from({ length: INITIAL_SIZE }, (_, i) => i + 1)
-  );
   const cellIdCounter = useRef(1);
   const [grid, setGrid] = useState(
-    () => Array.from(
-      { length: INITIAL_SIZE },
-      () => Array.from({ length: INITIAL_SIZE }, () => ({ id: cellIdCounter.current++ }))
-    )
+    () => createGrid(INITIAL_SIZE, INITIAL_SIZE, cellIdCounter)
   );
-  const rowIdCounter = useRef(INITIAL_SIZE + 1);
-  const colIdCounter = useRef(INITIAL_SIZE + 1);
 
   // Стан для кнопок видалення
   const [hoverRow, setHoverRow] = useState(null);
@@ -30,64 +23,75 @@ const DynamicTable = () => {
   const wrapperRef = useRef(null);
   const gridRef = useRef(null);
 
-  const rowsCount = rowIds.length;
-  const colsCount = colIds.length;
+  const rowsCount = grid.length;
+  const colsCount = grid[0]?.length ?? 0;
+  const isRowDeleteVisible = hoverRow !== null && rowsCount > 1;
+  const isColDeleteVisible = hoverCol !== null && colsCount > 1;
 
   // Логіка додавання/видалення
-  const addRow = () => {
-    const newRowId = rowIdCounter.current++;
-    setRowIds(prev => [...prev, newRowId]);
-    setGrid(prev => [
-      ...prev,
-      Array.from({ length: colsCount }, () => ({ id: cellIdCounter.current++ })),
-    ]);
-  };
+  const addRow = useCallback(() => {
+    setGrid(prev => [...prev, createRow(colsCount, cellIdCounter)]);
+  }, [colsCount]);
 
-  const addCol = () => {
-    const newColId = colIdCounter.current++;
-    setColIds(prev => [...prev, newColId]);
+  const addCol = useCallback(() => {
     setGrid(prev => prev.map(row => [...row, { id: cellIdCounter.current++ }]));
-  };
+  }, []);
 
-  const delRow = (index) => {
+  const delRow = useCallback((index) => {
     if (rowsCount > 1) {
-      setRowIds(prev => prev.filter((_, i) => i !== index));
       setGrid(prev => prev.filter((_, i) => i !== index));
       setHoverRow(null);
     }
-  };
+  }, [rowsCount]);
 
-  const delCol = (index) => {
+  const delCol = useCallback((index) => {
     if (colsCount > 1) {
-      setColIds(prev => prev.filter((_, i) => i !== index));
       setGrid(prev => prev.map(row => row.filter((_, i) => i !== index)));
       setHoverCol(null);
     }
-  };
+  }, [colsCount]);
 
-  const handleGridMouseMove = (event) => {
+  const handleGridMouseMove = useCallback((event) => {
     const cell = event.target.closest('.cell');
-    if (!cell || !gridRef.current || !gridRef.current.contains(cell)) return;
+    if (!cell || !gridRef.current || !gridRef.current.contains(cell)) {
+      setHoverRow(null);
+      setHoverCol(null);
+      return;
+    }
     const row = Number(cell.dataset.row);
     const col = Number(cell.dataset.col);
     if (Number.isNaN(row) || Number.isNaN(col)) return;
 
     if (row !== hoverRow) setHoverRow(row);
     if (col !== hoverCol) setHoverCol(col);
-  };
+  }, [hoverRow, hoverCol]);
+
+  const handleWrapperMouseLeave = useCallback(() => {
+    setHoverRow(null);
+    setHoverCol(null);
+  }, []);
+
+  const handleGridMouseLeave = useCallback((event) => {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget && wrapperRef.current && wrapperRef.current.contains(nextTarget)) {
+      return;
+    }
+    setHoverRow(null);
+    setHoverCol(null);
+  }, []);
 
   return (
     <div
       className="wrapper"
       ref={wrapperRef}
-      onMouseLeave={() => { setHoverRow(null); setHoverCol(null); }}
+      onMouseLeave={handleWrapperMouseLeave}
     >
       {/* Кнопки додавання */}
       <button className="btn add add-col" onClick={addCol}>+</button>
       <button className="btn add add-row" onClick={addRow}>+</button>
 
       {/* Кнопки видалення (показуються по умові) */}
-      {hoverRow !== null && rowsCount > 1 && (
+      {isRowDeleteVisible && (
         <button
           className="btn del del-row"
           style={{ display: 'block', transform: `translateY(${hoverRow * STEP}px)` }}
@@ -99,7 +103,7 @@ const DynamicTable = () => {
         >−</button>
       )}
 
-      {hoverCol !== null && colsCount > 1 && (
+      {isColDeleteVisible && (
         <button
           className="btn del del-col"
           style={{ display: 'block', transform: `translateX(${hoverCol * STEP}px)` }}
@@ -117,14 +121,7 @@ const DynamicTable = () => {
         ref={gridRef}
         style={{ gridTemplateColumns: `repeat(${colsCount}, ${CELL}px)` }}
         onMouseMove={handleGridMouseMove}
-        onMouseLeave={(event) => {
-          const nextTarget = event.relatedTarget;
-          if (nextTarget && wrapperRef.current && wrapperRef.current.contains(nextTarget)) {
-            return;
-          }
-          setHoverRow(null);
-          setHoverCol(null);
-        }}
+        onMouseLeave={handleGridMouseLeave}
       >
         {grid.map((row, rIdx) =>
           row.map((cell, cIdx) => (
@@ -134,7 +131,6 @@ const DynamicTable = () => {
                   data-row={rIdx}
                   data-col={cIdx}
               >
-                {/*<span className="cell-label">{rowIds[rIdx]},{colIds[cIdx]}</span>*/}
               </div>
           ))
           )}
